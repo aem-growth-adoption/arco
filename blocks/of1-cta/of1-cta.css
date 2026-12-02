@@ -1,0 +1,49 @@
+.of1-cta {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 48px 24px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--card-radius);
+  background-color: var(--light-color);
+  box-shadow: var(--shadow-sm);
+  text-align: center;
+}
+
+.of1-cta > div > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.of1-cta h2 {
+  margin: 0 0 16px;
+  color: var(--text-color);
+}
+
+.of1-cta p {
+  max-width: 640px;
+  margin: 0 auto;
+  color: var(--dark-color);
+}
+
+.of1-cta .button-container {
+  margin-top: 24px;
+}
+
+.of1-cta a.button:any-link {
+  background-color: var(--accent-color);
+  border-color: var(--accent-color);
+  color: var(--light-color);
+}
+
+.of1-cta a.button:hover,
+.of1-cta a.button:focus {
+  background-color: var(--link-hover-color);
+  border-color: var(--link-hover-color);
+}
+
+@media (width >= 900px) {
+  .of1-cta {
+    padding: 64px 48px;
+  }
+}
