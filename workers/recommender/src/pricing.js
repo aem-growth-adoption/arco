@@ -17,11 +17,13 @@ export const PROVIDER_PRICING = {
   'cerebras:zai-glm-4.7': { in: 0.50, out: 1.00 },
   'cerebras:gemma-4-31b': { in: 0.10, out: 0.10 },
   'cerebras:llama3.1-8b': { in: 0.10, out: 0.10 },
+  'cerebras:inkling-2-small': { in: 0.25, out: 0.69 },
 
   // ─── Cloudflare Workers AI (open models) ───────────────────────────────────
   'cloudflare:@cf/openai/gpt-oss-120b': { in: 0.35, out: 0.75 },
   'cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast': { in: 0.29, out: 2.25 },
   'cloudflare:@cf/qwen/qwq-32b': { in: 0.66, out: 1.00 },
+  'cloudflare:@cf/thinkingmachines/inkling-2-small': { in: 0.30, out: 1.00 },
   'cloudflare:@cf/moonshotai/kimi-k2.6': { in: 0.60, out: 2.50 },
   'cloudflare:@cf/google/gemma-4-26b-a4b-it': { in: 0.20, out: 0.40 },
   'cloudflare:@cf/google/gemma-3-12b-it': { in: 0.35, out: 0.56 },

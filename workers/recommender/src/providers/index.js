@@ -58,6 +58,11 @@ export const MODEL_CATALOG = [
     label: 'Cerebras · Z.ai GLM 4.7 (1000 tokens/s)',
   },
   {
+    provider: 'cerebras',
+    model: 'inkling-2-small',
+    label: 'Cerebras · Inkling 2 Small',
+  },
+  {
     provider: 'cloudflare',
     model: '@cf/openai/gpt-oss-120b',
     label: 'Cloudflare · GPT-OSS 120B',
@@ -71,6 +76,11 @@ export const MODEL_CATALOG = [
     provider: 'cloudflare',
     model: '@cf/qwen/qwq-32b',
     label: 'Cloudflare · QwQ 32B',
+  },
+  {
+    provider: 'cloudflare',
+    model: '@cf/thinkingmachines/inkling-2-small',
+    label: 'Cloudflare · Inkling 2 Small',
   },
   {
     provider: 'cloudflare',
