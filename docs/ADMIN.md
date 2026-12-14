@@ -132,7 +132,7 @@ Each query carries optional `gold` fields used by the deterministic assertion en
 
 ### Metrics
 
-**Speed (free)** — TTFT, total duration, tokens/sec — captured during streaming.
+**Speed & tokens (free)** — TTFT, page time, tokens/sec, tokens in / out and a token-limit flag per cell, captured during streaming. The per-model summary has a *Speed & tokens* table: avg TTFT, avg page time ± CI, median / p95 page time, avg tokens/s ± CI, avg tokens per page (plus totals) and token-limit hits.
 
 **Quality (costs judge tokens)** — Claude (via Bedrock) scores each variant 1–5 on nine dimensions: `structure`, `intent`, `faithfulness`, `helpfulness`, `brandVoice`, `specificity`, `visualAssetUsage`, `informationFit`, `customerAppeal`. Composite (mean) → `experiment_variants.evaluator_score`. Per-dim reasoning, assertions, blocker metadata → `experiment_variants.evaluator_notes` (JSON).
 

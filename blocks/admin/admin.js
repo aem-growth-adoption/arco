@@ -2772,6 +2772,15 @@ async function renderEvaluation(root, evalRunId) {
     ].join('|');
   };
 
+  const tokensRowHtml = (cell) => {
+    if (!cell.input_tokens && !cell.output_tokens) return '';
+    const hitLimit = cell.max_tokens && cell.output_tokens >= cell.max_tokens;
+    const limitFlag = hitLimit
+      ? ` <span class="admin-eval-cell-warn" title="Output reached max_tokens (${fmtInt(cell.max_tokens)}) — page likely truncated">⚠ token limit</span>`
+      : '';
+    return `<div class="admin-eval-cell-row admin-eval-cell-tokens admin-muted">in ${fmtInt(cell.input_tokens || 0)} · out ${fmtInt(cell.output_tokens || 0)}${limitFlag}</div>`;
+  };
+
   const cellHtmlInner = (cell, exp) => {
     const isMissing = exp.missing === true;
     if (!cell) {
@@ -2815,6 +2824,7 @@ async function renderEvaluation(root, evalRunId) {
         <span class="admin-eval-cell-duration">${dur(cell.duration_ms)}</span>
         ${tps ? `<span class="admin-eval-cell-tps">${tps}/s</span>` : ''}
       </div>
+      ${tokensRowHtml(cell)}
       <div class="admin-eval-cell-row admin-eval-cell-quality">
         ${renderQualityCell(notes, score, tone, judgeError, status, genError, cellClass)}
       </div>
@@ -2885,6 +2895,41 @@ async function renderEvaluation(root, evalRunId) {
     });
   };
 
+  // Per-model speed + token usage. Page time is the model's generation time
+  // (the shared RAG step before it is the same for every model). Tokens/s is
+  // output tokens ÷ page time, so it includes time to first token.
+  const speedTableHtml = (perModel) => {
+    const withCi = (value, ci, fmt) => (value != null
+      ? `${fmt(value)}${ci != null ? ` <span class="admin-muted admin-eval-ci">± ${fmt(ci)}</span>` : ''}`
+      : '—');
+    const perPage = (avg, total) => (avg != null
+      ? `${fmtInt(avg)}<br><span class="admin-muted admin-eval-ci">total ${fmtInt(total || 0)}</span>`
+      : '—');
+    return `<h4 class="admin-eval-subhead">Speed &amp; tokens <span class="admin-muted admin-eval-score-hint">· per page · tokens/s = output tokens ÷ page time</span></h4>
+        <div class="admin-table-wrap"><table class="admin-table admin-eval-summary-table admin-eval-speed-table">
+          <thead><tr>
+            <th>Model</th><th>Avg TTFT</th><th>Avg page time</th><th>Median / p95</th>
+            <th>Tokens/s</th><th>Tokens in</th><th>Tokens out</th><th>Hit token limit</th>
+          </tr></thead>
+          <tbody>${perModel.map((m) => {
+    const pct = m.generations ? Math.round(((m.tokenLimitHits || 0) / m.generations) * 100) : 0;
+    const limitCell = m.tokenLimitHits > 0
+      ? `<span class="admin-eval-cell-warn" title="Output reached max_tokens — the page is likely truncated, or empty if a reasoning model used the whole budget thinking">${m.tokenLimitHits} (${pct}%)</span>`
+      : '<span class="admin-muted">0</span>';
+    return `<tr>
+            <td><strong>${esc(m.label)}</strong><br><span class="admin-muted admin-mono">${esc(m.provider)} · ${esc(m.model)}</span></td>
+            <td>${withCi(m.avgTtftMs, m.ttftCi95, dur)}</td>
+            <td>${withCi(m.avgDurationMs, m.durationCi95, dur)}</td>
+            <td>${m.medianDurationMs != null ? `${dur(m.medianDurationMs)} / ${dur(m.p95DurationMs)}` : '—'}</td>
+            <td>${withCi(m.avgTokensPerSec, m.tokensPerSecCi95, fmtInt)}</td>
+            <td>${perPage(m.avgInputTokens, m.inputTokens)}</td>
+            <td>${perPage(m.avgOutputTokens, m.outputTokens)}</td>
+            <td>${limitCell}</td>
+          </tr>`;
+  }).join('')}</tbody>
+        </table></div>`;
+  };
+
   // Build the per-model summary card HTML. Returns '' when no perModel data
   // is available yet (the run hasn't finalized). Reused by initial render
   // AND by patchSummaryOnComplete so we never duplicate the markup.
@@ -2899,8 +2944,7 @@ async function renderEvaluation(root, evalRunId) {
             <th>Structure</th><th>Intent</th><th>Faithfulness</th><th>Helpfulness</th>
             <th>Brand voice</th><th>Specificity</th><th>Visual</th>
             <th>Info fit</th><th>Appeal</th>
-            <th>Blockers</th><th>Avg TTFT</th><th>Avg duration</th>
-            <th>Tok in</th><th>Tok out</th><th>Errors</th>
+            <th>Blockers</th><th>Errors</th>
           </tr></thead>
           <tbody>${s.perModel.map((m) => {
     const qualityCell = m.avgQuality != null
@@ -2909,12 +2953,6 @@ async function renderEvaluation(root, evalRunId) {
     const blockerCell = m.blockerCount > 0
       ? `<span class="admin-eval-cell-blocker">${m.blockerCount} (${Math.round((m.blockerRate || 0) * 100)}%)</span>`
       : '<span class="admin-muted">0</span>';
-    const ttftCell = m.avgTtftMs != null
-      ? `${dur(m.avgTtftMs)}${m.ttftCi95 != null ? ` <span class="admin-muted admin-eval-ci">± ${dur(m.ttftCi95)}</span>` : ''}`
-      : '—';
-    const durationCell = m.avgDurationMs != null
-      ? `${dur(m.avgDurationMs)}${m.durationCi95 != null ? ` <span class="admin-muted admin-eval-ci">± ${dur(m.durationCi95)}</span>` : ''}`
-      : '—';
     return `<tr>
             <td><strong>${esc(m.label)}</strong><br><span class="admin-muted admin-mono">${esc(m.provider)} · ${esc(m.model)}</span></td>
             <td>${qualityCell}</td>
@@ -2928,14 +2966,11 @@ async function renderEvaluation(root, evalRunId) {
             <td>${m.avgInformationFit != null ? m.avgInformationFit.toFixed(2) : '—'}</td>
             <td>${m.avgCustomerAppeal != null ? m.avgCustomerAppeal.toFixed(2) : '—'}</td>
             <td>${blockerCell}</td>
-            <td>${ttftCell}</td>
-            <td>${durationCell}</td>
-            <td>${fmtInt(m.inputTokens || 0)}</td>
-            <td>${fmtInt(m.outputTokens || 0)}</td>
             <td>${m.errors > 0 ? `<span class="admin-error-text">${m.errors}</span>` : '0'}</td>
           </tr>`;
   }).join('')}</tbody>
         </table></div>
+        ${speedTableHtml(s.perModel)}
       </section>`;
   };
 
@@ -2998,7 +3033,7 @@ async function renderEvaluation(root, evalRunId) {
 
     <section class="admin-card">
       <h3>Matrix · queries × models</h3>
-      <p class="admin-muted">Each cell shows speed (TTFT, duration, tokens/sec) on top and Claude's quality score below (range 1.00 – 5.00). Click any cell to view that variant's generated page. Hover a cell and click ↻ to retry just that cell.</p>
+      <p class="admin-muted">Each cell shows speed (TTFT, duration, tokens/sec) and tokens used (in / out) on top and Claude's quality score below (range 1.00 – 5.00). Click any cell to view that variant's generated page. Hover a cell and click ↻ to retry just that cell.</p>
 
       <div class="admin-eval-toolbar" data-role="eval-toolbar">
         <div class="admin-eval-counts">${toolbarCountsHtml(counts, totalGenerated, failedCount)}</div>
