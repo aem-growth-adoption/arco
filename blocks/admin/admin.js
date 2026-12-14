@@ -950,8 +950,12 @@ function renderModelOptions(catalog, selectedKey) {
     const key = `${e.provider}::${e.model}`;
     const disabled = e.available === false;
     const missing = (e.missing || []).join(', ');
-    const suffix = disabled ? ` — needs ${missing}` : '';
-    return `<option value="${esc(key)}"${disabled ? ' disabled' : ''}${key === selectedKey ? ' selected' : ''}>${esc(e.label)}${esc(suffix)}</option>`;
+    let suffix = '';
+    if (e.deprecated) suffix = ' — deprecated';
+    else if (e.noAccess) suffix = ' — no access';
+    else if (disabled) suffix = ` — needs ${missing}`;
+    const blocked = e.deprecated || e.noAccess;
+    return `<option value="${esc(key)}"${disabled ? ' disabled' : ''}${blocked ? ' class="admin-model-blocked"' : ''}${key === selectedKey ? ' selected' : ''}>${esc(e.label)}${esc(suffix)}</option>`;
   }).join('')}
     </optgroup>
   `).join('');
@@ -1009,7 +1013,9 @@ async function renderLlmConfig(root) {
   const currentEntry = catalog.find(
     (e) => `${e.provider}::${e.model}` === currentKey,
   );
-  const currentMissing = currentEntry?.available === false
+  const currentDeprecated = currentEntry?.deprecated === true;
+  const currentNoAccess = currentEntry?.noAccess === true;
+  const currentMissing = currentEntry?.available === false && !currentDeprecated && !currentNoAccess
     ? (currentEntry.missing || []) : [];
 
   root.innerHTML = `
@@ -1035,6 +1041,12 @@ async function renderLlmConfig(root) {
           </select>
           ${currentMissing.length
     ? `<small class="admin-llm-warn">Active selection cannot run — missing: ${esc(currentMissing.join(', '))}. Set the secret(s) with <code>wrangler secret put &lt;NAME&gt;</code> and redeploy, or choose a different model.</small>`
+    : ''}
+          ${currentDeprecated
+    ? `<small class="admin-llm-warn">${esc(currentEntry.label)} is deprecated — ${esc(currentEntry.provider)} no longer serves it. Choose a different model.</small>`
+    : ''}
+          ${currentNoAccess
+    ? `<small class="admin-llm-warn">${esc(currentEntry.label)} is not enabled for our ${esc(currentEntry.provider)} account. Choose a different model.</small>`
     : ''}
         </label>
         <label class="admin-field">
@@ -2259,11 +2271,10 @@ const EVAL_MODEL_PRESETS = [
   {
     id: 'cerebras',
     label: 'Cerebras only',
-    description: '3 Cerebras models — fast chip inference',
+    description: '2 Cerebras models — fast chip inference',
     models: [
       { key: 'cerebras::gpt-oss-120b', temperature: 0.6, maxTokens: 5120 },
-      { key: 'cerebras::llama3.1-8b', temperature: 0.6, maxTokens: 5120 },
-      { key: 'cerebras::qwen-3-235b-a22b-instruct-2507', temperature: 0.6, maxTokens: 5120 },
+      { key: 'cerebras::inkling-2-small', temperature: 0.6, maxTokens: 5120 },
     ],
   },
   {

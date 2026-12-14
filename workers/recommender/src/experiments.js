@@ -28,7 +28,7 @@ import { runLlmVariant, createVariantState, extractTitle } from './pipeline/step
 import { setHeroResult } from './images.js';
 import { selectHeroImage } from './hero-images.js';
 import { extractProductIds } from './context.js';
-import { findCatalogEntry, catalogAvailability } from './providers/index.js';
+import { findCatalogEntry, unavailableReason } from './providers/index.js';
 import { resolveLlmConfig } from './llm-config.js';
 import { requireAdminAuth } from './admin.js';
 
@@ -56,10 +56,8 @@ function validateCreateBody(body, env) {
     if (!v || typeof v !== 'object') return { error: `variant[${i}] must be an object` };
     const entry = findCatalogEntry(v.provider, v.model);
     if (!entry) return { error: `variant[${i}] unknown provider/model: ${v.provider}/${v.model}` };
-    const { available, missing } = catalogAvailability(entry, env);
-    if (!available) {
-      return { error: `variant[${i}] (${entry.label}) not available — missing: ${missing.join(', ')}` };
-    }
+    const reason = unavailableReason(entry, env);
+    if (reason) return { error: `variant[${i}]: ${reason}` };
     const temperature = typeof v.temperature === 'number' && !Number.isNaN(v.temperature)
       ? Math.max(0, Math.min(2, v.temperature))
       : null;

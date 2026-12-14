@@ -16,7 +16,7 @@
  *     caller can keep a private state bag.
  */
 
-import { getProvider, findCatalogEntry, catalogAvailability } from '../../providers/index.js';
+import { getProvider, findCatalogEntry, unavailableReason } from '../../providers/index.js';
 import { getActiveLlmConfig, resolveLlmConfig } from '../../llm-config.js';
 import { writeEvent } from '../../analytics.js';
 import { sectionToHtml, sanitizeBlockContent } from '../../json-to-eds.js';
@@ -350,9 +350,9 @@ export async function runLlmVariant(ctx, env, opts) {
   // Preflight — surface a helpful error instead of letting the vendor call fail.
   const entry = findCatalogEntry(providerId, model)
     || { provider: providerId, model };
-  const { available, missing } = catalogAvailability(entry, env);
-  if (!available) {
-    const err = new Error(`Missing configuration for ${providerId}/${model}: ${missing.join(', ')}. Set the required secrets or pick a different model in Admin → Model Settings.`);
+  const reason = unavailableReason(entry, env);
+  if (reason) {
+    const err = new Error(`${reason}. Set any missing secrets or pick a different model in Admin → Model Settings.`);
     err.status = 400;
     throw err;
   }

@@ -56,8 +56,9 @@ export async function getActiveLlmConfig(env) {
     return ollamaEnvDefault(env);
   }
   if (!stored || !stored.provider || !stored.model) return ollamaEnvDefault(env);
-  if (!findCatalogEntry(stored.provider, stored.model)) {
-    console.warn(`[llm-config] stored entry not in catalog: ${stored.provider}/${stored.model}`);
+  const storedEntry = findCatalogEntry(stored.provider, stored.model);
+  if (!storedEntry || storedEntry.deprecated || storedEntry.noAccess) {
+    console.warn(`[llm-config] stored entry ${storedEntry ? 'cannot run (deprecated / no access)' : 'not in catalog'}: ${stored.provider}/${stored.model}`);
     return ollamaEnvDefault(env);
   }
   return {
@@ -79,6 +80,8 @@ export async function putActiveLlmConfig(env, patch) {
   if (!patch || typeof patch !== 'object') return { error: 'Invalid body.' };
   const entry = findCatalogEntry(patch.provider, patch.model);
   if (!entry) return { error: `Unknown provider/model: ${patch.provider}/${patch.model}` };
+  if (entry.deprecated) return { error: `${entry.label} is deprecated — pick another model.` };
+  if (entry.noAccess) return { error: `${entry.label} is not enabled for our ${entry.provider} account — pick another model.` };
 
   const temperature = clamp(patch.temperature, TEMP_MIN, TEMP_MAX);
   const maxTokens = patch.maxTokens != null

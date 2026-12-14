@@ -12,12 +12,14 @@
 // key: `${provider}:${model}` → { in, out } USD per 1M tokens
 export const PROVIDER_PRICING = {
   // ─── Cerebras ──────────────────────────────────────────────────────────────
-  'cerebras:gpt-oss-120b': { in: 0.25, out: 0.69 },
+  'cerebras:gpt-oss-120b': { in: 0.35, out: 0.75 },
+  'cerebras:inkling-2-small': { in: 0.19, out: 1.50 },
+  'cerebras:qwen-3.8-27b': { in: 0.99, out: 1.49 },
+  // Deprecated models: kept so cost of historic runs still computes.
   'cerebras:qwen-3-235b-a22b-instruct-2507': { in: 0.60, out: 1.20 },
   'cerebras:zai-glm-4.7': { in: 0.50, out: 1.00 },
   'cerebras:gemma-4-31b': { in: 0.10, out: 0.10 },
   'cerebras:llama3.1-8b': { in: 0.10, out: 0.10 },
-  'cerebras:inkling-2-small': { in: 0.25, out: 0.69 },
 
   // ─── Cloudflare Workers AI (open models) ───────────────────────────────────
   'cloudflare:@cf/openai/gpt-oss-120b': { in: 0.35, out: 0.75 },

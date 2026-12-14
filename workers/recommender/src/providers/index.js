@@ -34,33 +34,46 @@ const PROVIDERS = {
 export const MODEL_CATALOG = [
   {
     provider: 'cerebras',
-    model: 'gemma-4-31b',
-    label: 'Cerebras · Gemma 4 31B (1500 tokens/s)',
-  },
-  {
-    provider: 'cerebras',
     model: 'gpt-oss-120b',
     label: 'Cerebras · GPT-OSS 120B (3000 tokens/s)',
   },
   {
     provider: 'cerebras',
+    model: 'inkling-2-small',
+    label: 'Cerebras · Inkling 2 Small',
+  },
+  // `noAccess`: offered by the provider but not enabled for our account (404).
+  {
+    provider: 'cerebras',
+    model: 'qwen-3.8-27b',
+    label: 'Cerebras · Qwen 3.8 27B',
+    noAccess: true,
+  },
+  // `deprecated`: the provider no longer serves the model (calls 404). Kept so
+  // old runs still resolve a label; greyed out and rejected everywhere else.
+  {
+    provider: 'cerebras',
+    model: 'gemma-4-31b',
+    label: 'Cerebras · Gemma 4 31B',
+    deprecated: true,
+  },
+  {
+    provider: 'cerebras',
     model: 'llama3.1-8b',
-    label: 'Cerebras · Llama 3.3 70B (2200 tokens/s)',
+    label: 'Cerebras · Llama 3.1 8B',
+    deprecated: true,
   },
   {
     provider: 'cerebras',
     model: 'qwen-3-235b-a22b-instruct-2507',
-    label: 'Cerebras · Qwen 3 235B Instruct (1400 tokens/s)',
+    label: 'Cerebras · Qwen 3 235B Instruct',
+    deprecated: true,
   },
   {
     provider: 'cerebras',
     model: 'zai-glm-4.7',
-    label: 'Cerebras · Z.ai GLM 4.7 (1000 tokens/s)',
-  },
-  {
-    provider: 'cerebras',
-    model: 'inkling-2-small',
-    label: 'Cerebras · Inkling 2 Small',
+    label: 'Cerebras · Z.ai GLM 4.7',
+    deprecated: true,
   },
   {
     provider: 'cloudflare',
@@ -375,7 +388,7 @@ export const MODEL_CATALOG = [
   },
 ];
 
-export const DEFAULT_CATALOG_ENTRY = MODEL_CATALOG[0];
+export const DEFAULT_CATALOG_ENTRY = MODEL_CATALOG.find((e) => !e.deprecated && !e.noAccess);
 
 export function findCatalogEntry(provider, model) {
   const found = MODEL_CATALOG.find((e) => e.provider === provider && e.model === model);
@@ -422,13 +435,34 @@ const PROVIDER_BASE_REQUIREMENTS = {
 
 /**
  * Compute what a catalog entry needs from env vs. what is actually present.
- * Returns { available: boolean, missing: string[] }.
+ * Deprecated and no-access entries are never available.
+ * Returns { available, missing: string[], deprecated, noAccess }.
  */
 export function catalogAvailability(entry, env = {}) {
   const base = PROVIDER_BASE_REQUIREMENTS[entry.provider]?.(env) || [];
   const extra = (entry.requires || []).filter((k) => !env[k]);
   const missing = [...base, ...extra];
-  return { available: missing.length === 0, missing };
+  const deprecated = entry.deprecated === true;
+  const noAccess = entry.noAccess === true;
+  return {
+    available: !deprecated && !noAccess && missing.length === 0, missing, deprecated, noAccess,
+  };
+}
+
+/**
+ * Human-readable reason an entry can't run, or null when it can.
+ * @param {object} entry catalog entry
+ * @param {object} env worker env
+ * @returns {string|null}
+ */
+export function unavailableReason(entry, env = {}) {
+  const {
+    available, missing, deprecated, noAccess,
+  } = catalogAvailability(entry, env);
+  if (available) return null;
+  if (deprecated) return `${entry.label} is deprecated — ${entry.provider} no longer serves it`;
+  if (noAccess) return `${entry.label} is not enabled for our ${entry.provider} account`;
+  return `${entry.label} not available — missing: ${missing.join(', ')}`;
 }
 
 /**

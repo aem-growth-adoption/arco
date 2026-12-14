@@ -13,7 +13,7 @@ import { writeEvent } from './analytics.js';
 import { renderPrompt } from './prompt-loader.js';
 
 const DEFAULT_PROVIDER = 'cerebras';
-const DEFAULT_MODEL = 'llama3.1-8b';
+const DEFAULT_MODEL = 'gpt-oss-120b';
 const FALLBACK_PROVIDER = 'cloudflare';
 const FALLBACK_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const CACHE_TTL_SECONDS = 300; // 5 min
@@ -161,23 +161,21 @@ async function rateLimit(env, request) {
 }
 
 /**
- * Resolve provider+model for the suggest endpoint, with env override.
- * Falls back to cloudflare workers-AI if the primary is unavailable.
+ * Ordered provider+model candidates for the suggest endpoint (env override
+ * first, then the Cloudflare fallback), skipping any that can't run here.
  */
-function resolveModel(env) {
-  const provider = env.SUGGEST_LLM_PROVIDER || DEFAULT_PROVIDER;
-  const model = env.SUGGEST_LLM_MODEL || DEFAULT_MODEL;
-  const entry = MODEL_CATALOG.find((e) => e.provider === provider && e.model === model)
-    || { provider, model };
-  const { available } = catalogAvailability(entry, env);
-  if (available) return { provider, model };
-  // Fallback
-  const fb = { provider: FALLBACK_PROVIDER, model: FALLBACK_MODEL };
-  const fbEntry = MODEL_CATALOG.find(
-    (e) => e.provider === fb.provider && e.model === fb.model,
-  ) || fb;
-  if (catalogAvailability(fbEntry, env).available) return fb;
-  return null;
+function resolveCandidates(env) {
+  const primary = {
+    provider: env.SUGGEST_LLM_PROVIDER || DEFAULT_PROVIDER,
+    model: env.SUGGEST_LLM_MODEL || DEFAULT_MODEL,
+  };
+  const fallback = { provider: FALLBACK_PROVIDER, model: FALLBACK_MODEL };
+  const list = primary.provider === fallback.provider && primary.model === fallback.model
+    ? [primary] : [primary, fallback];
+  return list.filter((c) => {
+    const entry = MODEL_CATALOG.find((e) => e.provider === c.provider && e.model === c.model) || c;
+    return catalogAvailability(entry, env).available;
+  });
 }
 
 export default async function handleSuggestRequest(request, env) {
@@ -207,45 +205,57 @@ export default async function handleSuggestRequest(request, env) {
     }
   } catch { /* CACHE missing — fall through */ }
 
-  const resolved = resolveModel(env);
-  if (!resolved) {
+  const candidates = resolveCandidates(env);
+  if (!candidates.length) {
     return jsonResponse({ suggestions: genericFallback(body) });
   }
 
+  const profile = body?.context?.inferredProfile || {};
+  const { system, user } = renderPrompt('suggestions', {
+    count,
+    pageUrl: body.pageUrl || '',
+    pageTitle: body.pageTitle || '',
+    userProfile: {
+      journeyStage: profile.journeyStage,
+      inferredIntent: profile.inferredIntent,
+      categories: (profile.categoriesViewed || []).slice(0, 5),
+      interests: (profile.interests || []).slice(0, 5),
+    },
+    recentlyViewed: (profile.productsViewed || []).slice(-5),
+    excludeQueries: body.excludeQueries || [],
+  });
+
+  // Try each candidate until one yields valid suggestions, so a provider
+  // outage or a retired model degrades to the fallback, not generic chips.
   let suggestions = [];
   let usage = null;
-  try {
-    const provider = getProvider(resolved.provider);
-    const profile = body?.context?.inferredProfile || {};
-    const { system, user } = renderPrompt('suggestions', {
-      count,
-      pageUrl: body.pageUrl || '',
-      pageTitle: body.pageTitle || '',
-      userProfile: {
-        journeyStage: profile.journeyStage,
-        inferredIntent: profile.inferredIntent,
-        categories: (profile.categoriesViewed || []).slice(0, 5),
-        interests: (profile.interests || []).slice(0, 5),
-      },
-      recentlyViewed: (profile.productsViewed || []).slice(-5),
-      excludeQueries: body.excludeQueries || [],
-    });
-
-    const result = await collectStream(provider, {
-      env,
-      model: resolved.model,
-      temperature: 0.7,
-      maxTokens: 256,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-    });
-    usage = result.usage;
-    suggestions = parseAndValidate(result.text, count, body.excludeQueries);
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn('[suggest] LLM error:', error?.message || error);
+  let resolved = candidates[0];
+  // eslint-disable-next-line no-restricted-syntax
+  for (const candidate of candidates) {
+    resolved = candidate;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await collectStream(getProvider(candidate.provider), {
+        env,
+        model: candidate.model,
+        temperature: 0.7,
+        // Reasoning models (gpt-oss, inkling) spend ~250–500 tokens thinking
+        // before the ~100-token JSON; at 256 they returned nothing.
+        maxTokens: 1536,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      });
+      usage = result.usage;
+      suggestions = parseAndValidate(result.text, count, body.excludeQueries);
+      if (suggestions.length) break;
+      // eslint-disable-next-line no-console
+      console.warn(`[suggest] ${candidate.provider}/${candidate.model} returned no valid suggestions`);
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn(`[suggest] ${candidate.provider}/${candidate.model} LLM error:`, error?.message || error);
+    }
   }
 
   const result = {
