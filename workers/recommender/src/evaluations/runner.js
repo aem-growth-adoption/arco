@@ -1857,7 +1857,16 @@ function meanCi(values) {
   };
 }
 
-function buildSummaryFromD1(models, experiments, variants) {
+// Nearest-rank percentile (p in 0..100). Small-n friendly: p95 of 15 values is
+// the 15th, i.e. the slowest page, which is what a tail-latency check wants.
+function percentile(values, p) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const rank = Math.ceil((p / 100) * sorted.length);
+  return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1];
+}
+
+export function buildSummaryFromD1(models, experiments, variants) {
   const expById = new Map(experiments.map((e) => [e.id, e]));
   const perModel = new Map();
   models.forEach((m) => {
@@ -1879,8 +1888,12 @@ function buildSummaryFromD1(models, experiments, variants) {
       customerAppealValues: [],
       ttftValues: [],
       durationValues: [],
+      tpsValues: [],
+      inputTokenValues: [],
+      outputTokenValues: [],
       inputTokenSum: 0,
       outputTokenSum: 0,
+      tokenLimitHits: 0,
       blockerCount: 0,
       assertionFailCount: 0,
       assertionGradedCount: 0,
@@ -1899,16 +1912,25 @@ function buildSummaryFromD1(models, experiments, variants) {
     const bucket = perModel.get(key);
     if (!bucket) return;
     bucket.generations += 1;
+    // Failed pages still consumed (and billed) tokens, so totals count them.
+    bucket.inputTokenSum += v.input_tokens || 0;
+    bucket.outputTokenSum += v.output_tokens || 0;
+    totalInputTokens += v.input_tokens || 0;
+    totalOutputTokens += v.output_tokens || 0;
+    // Output capped by max_tokens: the page is likely truncated (or empty when
+    // a reasoning model spent the whole budget thinking).
+    if (v.max_tokens && v.output_tokens >= v.max_tokens) bucket.tokenLimitHits += 1;
     if (v.status !== 'complete') {
       bucket.errors += 1;
       return;
     }
     if (v.time_to_first_token_ms != null) bucket.ttftValues.push(v.time_to_first_token_ms);
     if (v.duration_ms != null) bucket.durationValues.push(v.duration_ms);
-    bucket.inputTokenSum += v.input_tokens || 0;
-    bucket.outputTokenSum += v.output_tokens || 0;
-    totalInputTokens += v.input_tokens || 0;
-    totalOutputTokens += v.output_tokens || 0;
+    if (v.input_tokens) bucket.inputTokenValues.push(v.input_tokens);
+    if (v.output_tokens) bucket.outputTokenValues.push(v.output_tokens);
+    if (v.output_tokens && v.duration_ms > 0) {
+      bucket.tpsValues.push(v.output_tokens / (v.duration_ms / 1000));
+    }
 
     const notes = parseEvalNotes(v.evaluator_notes);
     if (notes?.assertions) {
@@ -1938,6 +1960,9 @@ function buildSummaryFromD1(models, experiments, variants) {
     const quality = meanCi(b.qualityValues);
     const ttft = meanCi(b.ttftValues);
     const duration = meanCi(b.durationValues);
+    const tps = meanCi(b.tpsValues);
+    const avgInput = meanCi(b.inputTokenValues).mean;
+    const avgOutput = meanCi(b.outputTokenValues).mean;
     const blockerRate = b.generations
       ? round2((b.blockerCount / b.generations) * 100) / 100 : null;
     return {
@@ -1950,8 +1975,15 @@ function buildSummaryFromD1(models, experiments, variants) {
       ttftCi95: ttft.ci95 != null ? Math.round(ttft.ci95) : null,
       avgDurationMs: duration.mean != null ? Math.round(duration.mean) : null,
       durationCi95: duration.ci95 != null ? Math.round(duration.ci95) : null,
+      medianDurationMs: percentile(b.durationValues, 50),
+      p95DurationMs: percentile(b.durationValues, 95),
+      avgTokensPerSec: tps.mean != null ? Math.round(tps.mean) : null,
+      tokensPerSecCi95: tps.ci95 != null ? Math.round(tps.ci95) : null,
+      avgInputTokens: avgInput != null ? Math.round(avgInput) : null,
+      avgOutputTokens: avgOutput != null ? Math.round(avgOutput) : null,
       inputTokens: b.inputTokenSum,
       outputTokens: b.outputTokenSum,
+      tokenLimitHits: b.tokenLimitHits,
       avgQuality: quality.mean,
       qualityCi95: quality.ci95,
       qualityN: quality.n,
@@ -2002,7 +2034,7 @@ export async function finalizeEvalRun(env, evalRunId) {
     const placeholders = expIds.map((_, i) => `?${i + 1}`).join(', ');
     const { results } = await env.SESSIONS_DB.prepare(`
       SELECT experiment_id, provider, model, status, duration_ms, time_to_first_token_ms,
-             input_tokens, output_tokens, evaluator_score, evaluator_notes
+             input_tokens, output_tokens, max_tokens, evaluator_score, evaluator_notes
       FROM experiment_variants
       WHERE experiment_id IN (${placeholders})
     `).bind(...expIds).all();

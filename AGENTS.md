@@ -421,7 +421,7 @@ Per-variant full NDJSON payloads (blocks, suggestions, debug snapshot, prompt, r
 
 `/admin#/evaluations` runs a curated query suite against multiple models in one pass and produces a queries × models matrix scored on speed and quality.
 
-**Speed metrics** (per cell, no extra cost) — TTFT, total duration, tokens/sec. Captured during the existing streaming generation; surfaced from `experiment_variants.time_to_first_token_ms` and `duration_ms`.
+**Speed & token metrics** (per cell, no extra cost) — TTFT, page time (`duration_ms`, the model's generation time; the shared RAG step is the same for every model and stored as `experiments.shared_duration_ms`), tokens/sec (output tokens ÷ page time, so it includes TTFT), tokens in / out, and a *token limit* flag when `output_tokens >= max_tokens` (page likely truncated, or empty when a reasoning model spent the budget thinking). The per-model summary adds a *Speed & tokens* table: avg TTFT, avg page time ± CI, median / p95 page time, avg tokens/s ± CI, avg tokens in / out per page (plus totals, which include failed pages) and token-limit hits.
 
 **Quality metrics** (per cell, costs Anthropic tokens) — Claude scores the generated page on nine dimensions, each 1–5:
 - *structure* — well-formed EDS blocks, required sections present
