@@ -95,7 +95,7 @@ async function* stream({
 
   const body = {
     messages: turnMessages,
-    inferenceConfig: { maxTokens, temperature },
+    inferenceConfig: temperature == null ? { maxTokens } : { maxTokens, temperature },
   };
   if (systemParts.length) {
     // Prompt caching (cachePoint) is only supported by some Bedrock model

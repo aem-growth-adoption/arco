@@ -94,7 +94,7 @@ export function validateRunBody(body, env) {
     });
   }
 
-  const judgeModel = body.judgeModel || 'claude-sonnet-4-6';
+  const judgeModel = body.judgeModel || 'claude-sonnet-5-5';
   if (!isValidJudgeModel(judgeModel)) {
     return { error: `Unknown judge model: ${judgeModel}` };
   }
@@ -1003,7 +1003,7 @@ async function judgeOneVariantFromKv({
       if (!runJudgeModel) runJudgeModel = cfg.judgeModel;
     }
   }
-  if (!runJudgeModel) runJudgeModel = 'claude-sonnet-4-6';
+  if (!runJudgeModel) runJudgeModel = 'claude-sonnet-5-5';
 
   // Re-run assertions on the persisted blocks (idempotent, deterministic).
   const assertions = runAssertions(payload.blocks, queryDef || {});
