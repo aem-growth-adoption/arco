@@ -1,7 +1,7 @@
 /**
- * LLM judge — scores a generated recommender page on four dimensions
- * (structure, intent, faithfulness, helpfulness) using Anthropic Claude
- * via AWS Bedrock. Designed for batch evaluation, called once per variant.
+ * LLM judge — scores a generated recommender page on nine dimensions
+ * (see DIMENSION_KEYS) using Anthropic Claude via AWS Bedrock. Designed for
+ * batch evaluation, called once per variant.
  *
  * Reuses the existing Bedrock provider (Converse Stream API + bearer token)
  * and the already-configured AWS_BEARER_TOKEN_BEDROCK secret — no separate
@@ -9,6 +9,10 @@
  */
 
 import bedrock from '../providers/bedrock.js';
+/* eslint-disable import/extensions, import/no-relative-packages */
+import productsData from '../../../../content/products/products.json';
+import accessoriesData from '../../../../content/accessories/accessories.json';
+/* eslint-enable import/extensions, import/no-relative-packages */
 
 // Judge models mapped to Bedrock cross-region (us.) inference profile ids.
 // `noSampling`: Claude 4.7+ rejects temperature/top_p/top_k with a 400, so the
@@ -48,8 +52,8 @@ export function getJudgeRates(id) {
 }
 
 const MAX_BLOCK_CHARS = 24_000; // ~6k tokens of generated HTML; truncates long pages.
-// ~1.5k tokens of RAG context — enough for prices+specs without crowding blocks.
-const MAX_RAG_CHARS = 6_000;
+// ~2k tokens of per-query RAG context. The static catalog is not clipped.
+const MAX_RAG_CHARS = 8_000;
 // In-process retry only handles transient blips (1 quick retry at ~500ms).
 // For persistent 429s the consumer escalates to CF Queue's per-message retry
 // with delaySeconds, which syncs to Bedrock's 60s quota refresh window.
@@ -57,67 +61,128 @@ const MAX_RETRIES = 2;
 const RETRY_BASE_MS = 500;
 const RETRY_JITTER_MS = 500;
 
+export const DIMENSION_KEYS = [
+  'structure',
+  'intent',
+  'faithfulness',
+  'helpfulness',
+  'brandVoice',
+  'specificity',
+  'visualAssetUsage',
+  'informationFit',
+  'customerAppeal',
+];
+
 const RUBRIC = `Score on each dimension 1-5 (1=poor, 5=excellent) with one short sentence of reasoning:
 
 1. structure: Are the EDS blocks well-formed? Are required sections present (hero, intro, recommendation cards)? No malformed HTML?
 2. intent: Does the page actually answer the user's query? Does the focus match the expected intent?
-3. faithfulness: Are products, prices, specs, and claims grounded in the RAG context provided? Penalize hallucinated SKUs, prices, links, or specs that aren't in the context.
+3. faithfulness: Are Arco products, prices, specs, colors, links and tokens grounded in the ARCO CATALOG or the PER-QUERY CONTEXT? Penalize anything invented or contradicting them. Accurate general coffee knowledge (brew ratios, origins, techniques) is not a faithfulness problem.
 4. helpfulness: Editorial quality - tone, hierarchy, prose flow, useful next steps. Would a real shopper find this trustworthy and useful?
 5. brandVoice: Does the prose sound like a knowledgeable, approachable specialty-coffee brand (Arco)? Penalize generic AI-sounding filler, clichés ("In today's fast-paced world…"), overly salesy hype, or stiff/academic tone.
 6. specificity: Does it use concrete coffee details — grams, ratios, temperatures, grind sizes, named techniques, named beans/origins — instead of vague generalities like "use a good amount" or "the right grind"? Score on the density and accuracy of useful specifics for the query type.
 7. visualAssetUsage: Are images and visual assets used well? Hero image present and on-topic; product image tokens / story / experience tokens (e.g. {{story:slug}}, {{experience:slug}}) placed where they aid the reader; no missing or obviously broken assets.
+8. informationFit: Is the amount of information right for this query? The direct answer should come early and the depth should match the question: a simple factual question deserves a short, focused page; a complex buying decision deserves more depth. Penalize padding, repetition, sections that don't serve the query (e.g. a machine comparison for a question about beans) and walls of text. Also penalize pages too thin to act on.
+9. customerAppeal: Would a real customer find this page appealing and want to engage with it? Judge from the content and block order (you see HTML, not the rendered page): a compelling, relevant headline; a clear recommendation or takeaway; enough confidence to make a decision; an obvious, relevant next step (link, CTA, comparison). Penalize pages that are dry, confusing, pushy, or leave the customer unsure what to do next.
 
 Respond with JSON only, no preamble. Schema:
-{"structure":{"score":N,"reasoning":"..."},"intent":{"score":N,"reasoning":"..."},"faithfulness":{"score":N,"reasoning":"..."},"helpfulness":{"score":N,"reasoning":"..."},"brandVoice":{"score":N,"reasoning":"..."},"specificity":{"score":N,"reasoning":"..."},"visualAssetUsage":{"score":N,"reasoning":"..."}}`;
+{${DIMENSION_KEYS.map((k) => `"${k}":{"score":N,"reasoning":"..."}`).join(',')}}`;
 
-function topSpecLines(specs) {
-  if (!specs || typeof specs !== 'object') return [];
-  // Pick the human-meaningful ones the judge actually needs to verify against.
-  const preferred = ['boilers', 'pumpType', 'groupHead', 'pidControl', 'heatUpTime', 'waterSource'];
-  return preferred
-    .filter((key) => specs[key] !== undefined && specs[key] !== null && specs[key] !== '')
-    .slice(0, 4)
-    .map((key) => `${key}=${specs[key]}`);
+function specValue(v) {
+  if (v === true) return 'yes';
+  if (v === false) return 'no';
+  return String(v);
 }
 
-function summarizeRagContext(ctx) {
-  const products = (ctx?.rag?.products || []).slice(0, 12).map((p) => {
-    const id = p.id || p.sku || '';
-    const name = p.name || '';
-    const price = p.price != null ? `$${p.price}` : '';
-    const url = p.url || '';
-    const tagline = p.tagline ? ` — ${p.tagline}` : '';
-    const specLines = topSpecLines(p.specs);
-    const specSuffix = specLines.length ? ` [${specLines.join(', ')}]` : '';
-    return `${id} · ${name} ${price}${tagline}${specSuffix} ${url ? `(${url})` : ''}`.trim();
+// The generator's system prompt carries the full product + accessory catalog
+// (prompts/partials/product-catalog.njk), so the judge needs the same facts or
+// it scores correct catalog claims as hallucinations.
+function buildCatalogText() {
+  const products = (productsData.data || []).map((p) => {
+    const specs = Object.entries(p.specs || {})
+      .filter(([, v]) => v !== null && v !== undefined && v !== '')
+      .map(([k, v]) => `${k}=${specValue(v)}`)
+      .join(', ');
+    const colors = (p.variants || []).map((v) => v.color).filter(Boolean);
+    return `- ${[
+      `${p.id} · ${p.name} · $${p.price} · ${p.series}/${p.category} · ${p.url}`,
+      p.tagline || '',
+      p.warranty ? `warranty: ${p.warranty}` : '',
+      p.bestFor?.length ? `best for: ${p.bestFor.join(', ')}` : '',
+      colors.length ? `colors: ${colors.join(', ')}` : '',
+      specs ? `specs: ${specs}` : '',
+      p.features?.length ? `features: ${p.features.join('; ')}` : '',
+      p.includedAccessories?.length ? `in the box: ${p.includedAccessories.join(', ')}` : '',
+    ].filter(Boolean).join(' | ')}`;
   });
-  const features = (ctx?.rag?.features || []).slice(0, 10).map((f) => {
-    const name = f.name || f.title || '';
-    const desc = f.description || f.summary || '';
-    const trimmed = desc ? ` — ${String(desc).slice(0, 120)}` : '';
-    return `${name}${trimmed}`.trim();
+  const accessories = (accessoriesData.data || []).map((a) => {
+    const variants = (a.variants || []).map((v) => v.color || v.material).filter(Boolean);
+    return `- ${[
+      `${a.id} · ${a.name} · $${a.price} · ${a.type} · ${a.url}`,
+      a.compatibility?.length ? `fits: ${a.compatibility.join(', ')}` : '',
+      variants.length ? `variants: ${variants.join(', ')}` : '',
+      a.features?.length ? `features: ${a.features.join('; ')}` : '',
+    ].filter(Boolean).join(' | ')}`;
+  });
+  return `Machines & grinders:\n${products.join('\n')}\n\nAccessories:\n${accessories.join('\n')}`;
+}
+
+const CATALOG_TEXT = buildCatalogText();
+
+function snippet(text, max) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  return s.length > max ? `${s.slice(0, max)}…` : s;
+}
+
+function orNone(list) {
+  return list.length ? list : ['(none)'];
+}
+
+function summarizeRagContext(rag = {}) {
+  const products = (rag.products || []).slice(0, 12)
+    .map((p) => `${p.id || p.sku || ''} · ${p.name || ''}`.trim());
+  const features = (rag.features || []).slice(0, 10).map((f) => {
+    const desc = f.benefit || f.description || f.summary || '';
+    return `${f.name || f.title || ''}${desc ? ` — ${snippet(desc, 120)}` : ''}`.trim();
   }).filter(Boolean);
-  const recipes = (ctx?.rag?.recipes || []).slice(0, 8).map((r) => {
-    const name = r.name || '';
+  const recipes = (rag.recipes || []).slice(0, 8).map((r) => {
     const url = r.url || (r.id ? `/recipes/${r.id}` : '');
-    return url ? `${name} (${url})` : name;
+    return url ? `${r.name || ''} (${url})` : r.name || '';
   }).filter(Boolean);
-  const faqs = (ctx?.rag?.faqs || []).slice(0, 6).map((f) => f.question || f.q).filter(Boolean);
-  const stories = (ctx?.rag?.stories || []).slice(0, 6).map((s) => {
+  const faqs = (rag.faqs || []).slice(0, 6).map((f) => {
+    const q = f.question || f.q || '';
+    return q ? `Q: ${q}${f.answer ? ` A: ${snippet(f.answer, 200)}` : ''}` : '';
+  }).filter(Boolean);
+  // The pipeline stores articles as `rag.guides`; `stories` is a legacy key.
+  const stories = [...(rag.guides || []), ...(rag.stories || [])].slice(0, 8).map((s) => {
     const slug = s.slug || s.id || '';
-    return slug ? `{{story:${slug}}}` : '';
+    return slug ? `{{story:${slug}}}${s.title ? ` "${s.title}"` : ''}` : '';
   }).filter(Boolean);
-  const experiences = (ctx?.rag?.experiences || []).slice(0, 6).map((e) => {
+  const experiences = (rag.experiences || []).slice(0, 6).map((e) => {
     const slug = e.slug || e.id || '';
-    return slug ? `{{experience:${slug}}}` : '';
+    return slug ? `{{experience:${slug}}}${e.title ? ` "${e.title}"` : ''}` : '';
   }).filter(Boolean);
+  const reviews = (rag.reviews || []).slice(0, 8).map((r) => {
+    if (!r.id) return '';
+    const text = r.content || r.body || '';
+    return `{{review:${r.id}}}${text ? ` "${snippet(text, 120)}"` : ''}`;
+  }).filter(Boolean);
+  const comparisons = (rag.comparisons || []).slice(0, 4).map((c) => {
+    const verdict = typeof c.verdict === 'string' ? ` — verdict: ${snippet(c.verdict, 240)}` : '';
+    return `"${c.title || c.slug || ''}"${verdict}`;
+  });
+  const tools = (rag.toolContent || []).slice(0, 6)
+    .map((t) => `"${t.title || ''}" (${t.slug || ''})`);
   return {
-    products: products.length ? products : ['(none)'],
-    features: features.length ? features : ['(none)'],
-    recipes: recipes.length ? recipes : ['(none)'],
-    faqs: faqs.length ? faqs : ['(none)'],
-    stories: stories.length ? stories : ['(none)'],
-    experiences: experiences.length ? experiences : ['(none)'],
+    products: orNone(products),
+    features: orNone(features),
+    recipes: orNone(recipes),
+    faqs: orNone(faqs),
+    stories: orNone(stories),
+    experiences: orNone(experiences),
+    reviews: orNone(reviews),
+    comparisons: orNone(comparisons),
+    tools: orNone(tools),
   };
 }
 
@@ -137,7 +202,7 @@ function clipBlocks(blocks) {
   };
 }
 
-function buildJudgePrompt({
+export function buildJudgePrompt({
   query,
   expectedIntent,
   expectedBehavior,
@@ -146,7 +211,7 @@ function buildJudgePrompt({
   rag,
   blocks,
 }) {
-  const ctxSummary = summarizeRagContext({ rag });
+  const ctxSummary = summarizeRagContext(rag || {});
   const { text: blocksText, truncated } = clipBlocks(blocks);
   const intentLine = expectedIntent
     ? `Expected intent: ${expectedIntent}\nClassified intent: ${classifiedIntent || '(none)'}`
@@ -157,24 +222,32 @@ function buildJudgePrompt({
 
   const ragBlock = clipContextString(
     [
-      `- Products (id · name · price · tagline · key specs · url): ${ctxSummary.products.join(' || ')}`,
+      `- Products retrieved as most relevant: ${ctxSummary.products.join(', ')}`,
       `- Features: ${ctxSummary.features.join(' || ')}`,
       `- Recipes: ${ctxSummary.recipes.join('; ')}`,
       `- FAQs: ${ctxSummary.faqs.join(' || ')}`,
+      `- Pre-authored comparisons: ${ctxSummary.comparisons.join(' || ')}`,
+      `- Guides & tools: ${ctxSummary.tools.join('; ')}`,
       `- Story tokens available: ${ctxSummary.stories.join(', ')}`,
       `- Experience tokens available: ${ctxSummary.experiences.join(', ')}`,
+      `- Review tokens available: ${ctxSummary.reviews.join(', ')}`,
     ].join('\n'),
     MAX_RAG_CHARS,
   );
 
-  return `You are evaluating an AI-generated coffee-discovery webpage produced by a recommender system. Score the page on seven dimensions, each 1-5.
+  return `You are evaluating an AI-generated coffee-discovery webpage produced by a recommender system. Score the page on ${DIMENSION_KEYS.length} dimensions, each 1-5.
 
 INPUT
 User query: "${query}"
 ${intentLine}${behaviorLine}
 Journey stage: ${journeyStage || '(none)'}
 
-RAG CONTEXT (the ONLY sources of truth available at generation time — any product, price, spec, story slug, or experience slug NOT in this list is hallucinated and must be penalized on faithfulness):
+SOURCES OF TRUTH — the generator had exactly this information. Any Arco product, price, spec, color, link, or story / experience / review token that is NOT in the catalog or the per-query context below is hallucinated and must be penalized on faithfulness.
+
+ARCO CATALOG (complete list of everything Arco sells):
+${CATALOG_TEXT}
+
+PER-QUERY CONTEXT (retrieved for this query):
 ${ragBlock}
 
 GENERATED PAGE BLOCKS${truncated ? ' (truncated)' : ''}:
@@ -200,16 +273,6 @@ function clampDim(dim) {
   const reasoning = typeof dim.reasoning === 'string' ? dim.reasoning.slice(0, 400) : '';
   return { score, reasoning };
 }
-
-const DIMENSION_KEYS = [
-  'structure',
-  'intent',
-  'faithfulness',
-  'helpfulness',
-  'brandVoice',
-  'specificity',
-  'visualAssetUsage',
-];
 
 function compositeScore(dims) {
   const scores = DIMENSION_KEYS
@@ -304,15 +367,7 @@ export async function judgeVariant(env, args) {
 
   const durationMs = Date.now() - start;
   const parsed = safeParseJudgeResponse(fullText);
-  const dims = {
-    structure: clampDim(parsed.structure),
-    intent: clampDim(parsed.intent),
-    faithfulness: clampDim(parsed.faithfulness),
-    helpfulness: clampDim(parsed.helpfulness),
-    brandVoice: clampDim(parsed.brandVoice),
-    specificity: clampDim(parsed.specificity),
-    visualAssetUsage: clampDim(parsed.visualAssetUsage),
-  };
+  const dims = Object.fromEntries(DIMENSION_KEYS.map((k) => [k, clampDim(parsed[k])]));
   const score = compositeScore(dims);
   const summary = DIMENSION_KEYS.map((k) => dims[k].score || '—').join('·');
 

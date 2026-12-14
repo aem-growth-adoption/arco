@@ -108,7 +108,7 @@ experiment_variants(
   error                    TEXT,
 
   -- LLM-judge (migration 0006)
-  evaluator_score          REAL,        -- composite mean of 7 dimensions
+  evaluator_score          REAL,        -- composite mean of 9 dimensions
   evaluator_notes          TEXT,        -- JSON: per-dim reasoning + assertions + blocker metadata
   evaluator_summary        TEXT
 )

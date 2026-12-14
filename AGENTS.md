@@ -423,16 +423,18 @@ Per-variant full NDJSON payloads (blocks, suggestions, debug snapshot, prompt, r
 
 **Speed metrics** (per cell, no extra cost) — TTFT, total duration, tokens/sec. Captured during the existing streaming generation; surfaced from `experiment_variants.time_to_first_token_ms` and `duration_ms`.
 
-**Quality metrics** (per cell, costs Anthropic tokens) — Claude scores the generated page on seven dimensions, each 1–5:
+**Quality metrics** (per cell, costs Anthropic tokens) — Claude scores the generated page on nine dimensions, each 1–5:
 - *structure* — well-formed EDS blocks, required sections present
 - *intent* — does the page actually answer the query?
-- *faithfulness* — products / prices / specs grounded in the RAG context (no hallucinated SKUs)
+- *faithfulness* — products / prices / specs grounded in the Arco catalog and the per-query RAG context (no hallucinated SKUs). The judge prompt carries the full product + accessory catalog (`content/products/products.json`, `content/accessories/accessories.json`), because the generator's system prompt has it too
 - *helpfulness* — editorial polish, tone, useful next steps
 - *brandVoice* — sounds like a knowledgeable, approachable specialty-coffee brand; penalizes generic AI filler and clichés
 - *specificity* — concrete coffee details (grams, ratios, temps, grind sizes, named techniques) instead of vague generalities
 - *visualAssetUsage* — hero image present, story / experience / product image tokens placed where they aid the reader, no missing assets
+- *informationFit* — right amount of information for the query: direct answer early, depth matches the question, no padding / repetition / off-topic sections, not too thin to act on
+- *customerAppeal* — would a shopper want to engage: compelling headline, clear recommendation, confidence to decide, obvious next step (judged from HTML, not the rendered page)
 
-The composite score (mean of the seven) lives in `experiment_variants.evaluator_score`. Per-dimension reasoning, judge model, judge token counts, **deterministic-assertion results**, and **blocker-gate metadata** live as JSON in `experiment_variants.evaluator_notes`.
+The composite score (mean of the nine) lives in `experiment_variants.evaluator_score`. Per-dimension reasoning, judge model, judge token counts, **deterministic-assertion results**, and **blocker-gate metadata** live as JSON in `experiment_variants.evaluator_notes`.
 
 **Deterministic assertions** (`workers/recommender/src/evaluations/assertions.js`) run on every variant alongside the judge. They are cheap, reliable, and catch what the LLM judge often misses:
 

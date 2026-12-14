@@ -134,7 +134,7 @@ Each query carries optional `gold` fields used by the deterministic assertion en
 
 **Speed (free)** — TTFT, total duration, tokens/sec — captured during streaming.
 
-**Quality (costs judge tokens)** — Claude (via Bedrock) scores each variant 1–5 on seven dimensions: `structure`, `intent`, `faithfulness`, `helpfulness`, `brandVoice`, `specificity`, `visualAssetUsage`. Composite (mean) → `experiment_variants.evaluator_score`. Per-dim reasoning, assertions, blocker metadata → `experiment_variants.evaluator_notes` (JSON).
+**Quality (costs judge tokens)** — Claude (via Bedrock) scores each variant 1–5 on nine dimensions: `structure`, `intent`, `faithfulness`, `helpfulness`, `brandVoice`, `specificity`, `visualAssetUsage`, `informationFit`, `customerAppeal`. Composite (mean) → `experiment_variants.evaluator_score`. Per-dim reasoning, assertions, blocker metadata → `experiment_variants.evaluator_notes` (JSON).
 
 **Deterministic assertions** (`src/evaluations/assertions.js`) — always run, cheap, reliable:
 
