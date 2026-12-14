@@ -253,6 +253,8 @@ async function writeVariantJudgeResult(db, variantId, judgement, assertions, blo
       brandVoice: judgement.dims.brandVoice,
       specificity: judgement.dims.specificity,
       visualAssetUsage: judgement.dims.visualAssetUsage,
+      informationFit: judgement.dims.informationFit,
+      customerAppeal: judgement.dims.customerAppeal,
       blocker: blockerInfo.blocker,
       blocker_reasons: blockerInfo.reasons,
       assertions: assertions || null,
@@ -1875,6 +1877,8 @@ function buildSummaryFromD1(models, experiments, variants) {
       brandVoiceValues: [],
       specificityValues: [],
       visualAssetUsageValues: [],
+      informationFitValues: [],
+      customerAppealValues: [],
       ttftValues: [],
       durationValues: [],
       inputTokenSum: 0,
@@ -1925,6 +1929,8 @@ function buildSummaryFromD1(models, experiments, variants) {
       if (notes.visualAssetUsage?.score) {
         bucket.visualAssetUsageValues.push(notes.visualAssetUsage.score);
       }
+      if (notes.informationFit?.score) bucket.informationFitValues.push(notes.informationFit.score);
+      if (notes.customerAppeal?.score) bucket.customerAppealValues.push(notes.customerAppeal.score);
       judgeInputTokens += notes.judge_input_tokens || 0;
       judgeOutputTokens += notes.judge_output_tokens || 0;
     }
@@ -1958,6 +1964,8 @@ function buildSummaryFromD1(models, experiments, variants) {
       avgBrandVoice: meanCi(b.brandVoiceValues).mean,
       avgSpecificity: meanCi(b.specificityValues).mean,
       avgVisualAssetUsage: meanCi(b.visualAssetUsageValues).mean,
+      avgInformationFit: meanCi(b.informationFitValues).mean,
+      avgCustomerAppeal: meanCi(b.customerAppealValues).mean,
       blockerCount: b.blockerCount,
       blockerRate,
       assertionFailCount: b.assertionFailCount,

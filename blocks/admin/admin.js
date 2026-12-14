@@ -2114,17 +2114,19 @@ const QUALITY_RUBRIC_HTML = `
   <details class="admin-eval-rubric">
     <summary>How is quality scored?</summary>
     <div class="admin-eval-rubric-body">
-      <p>Claude grades each generation on seven dimensions, each <strong>1–5</strong>
+      <p>Claude grades each generation on nine dimensions, each <strong>1–5</strong>
         (1 = poor, 5 = excellent). The cell score is the unweighted mean — so the
         composite ranges from <strong>1.00 (worst)</strong> to <strong>5.00 (best)</strong>.</p>
       <ul class="admin-eval-rubric-list">
         <li><strong>Structure</strong> — well-formed EDS blocks, required sections present, no malformed HTML.</li>
         <li><strong>Intent</strong> — does the page actually answer the query and match the classified intent?</li>
-        <li><strong>Faithfulness</strong> — products, prices, and specs grounded in the RAG context (no hallucinated SKUs or prices).</li>
+        <li><strong>Faithfulness</strong> — products, prices, and specs grounded in the Arco catalog and the RAG context (no hallucinated SKUs or prices).</li>
         <li><strong>Helpfulness</strong> — editorial polish, tone, hierarchy, useful next steps.</li>
         <li><strong>Brand voice</strong> — sounds like a knowledgeable, approachable specialty-coffee brand. Penalizes generic AI filler and clichés.</li>
         <li><strong>Specificity</strong> — concrete coffee details (grams, ratios, temps, grind sizes, named techniques) instead of vague generalities.</li>
         <li><strong>Visual / asset usage</strong> — hero present, product / story / experience tokens placed where they aid the reader, no missing assets.</li>
+        <li><strong>Information fit</strong> — the right amount of information for the query: answer first, depth matching the question, no padding or off-topic sections, not too thin.</li>
+        <li><strong>Customer appeal</strong> — would a shopper want to engage: compelling headline, clear recommendation, confidence to decide, obvious next step.</li>
       </ul>
       <p class="admin-eval-rubric-legend">
         Color guide:
@@ -2133,8 +2135,8 @@ const QUALITY_RUBRIC_HTML = `
         <span class="admin-badge admin-badge-muted">&lt; 3.00 weak</span>
       </p>
       <p class="admin-muted">
-        The compact <code>4·5·3·4·5·3·4</code> notation under each cell shows the raw per-dimension scores
-        in order: structure · intent · faithfulness · helpfulness · brand voice · specificity · visual.
+        The compact <code>4·5·3·4·5·3·4·4·3</code> notation under each cell shows the raw per-dimension scores
+        in order: structure · intent · faithfulness · helpfulness · brand voice · specificity · visual · info fit · appeal.
       </p>
       <p class="admin-muted">
         <strong>Blocker tag:</strong> cells whose <em>faithfulness</em> or <em>structure</em> scores below 3,
@@ -2182,8 +2184,9 @@ async function renderEvaluationsList(root) {
     </div>
     <p class="admin-muted admin-experiments-hint">
       Run a fixed coffee query suite across multiple LLMs and let Claude score each
-      generation on seven dimensions: structure, intent alignment, RAG faithfulness,
-      helpfulness, brand voice, specificity, and visual / asset usage. Speed metrics
+      generation on nine dimensions: structure, intent alignment, RAG faithfulness,
+      helpfulness, brand voice, specificity, visual / asset usage, information fit,
+      and customer appeal. Speed metrics
       (TTFT, total duration, tokens/sec) come for free from each run.
     </p>
     <div class="admin-stats">
@@ -2426,7 +2429,7 @@ async function renderEvaluationCreateForm(root) {
         </div>
 
         <h3>3. Judge</h3>
-        <p class="admin-muted">Claude scores each generation 1–5 on seven dimensions (structure, intent, faithfulness, helpfulness, brand voice, specificity, visual/asset usage); the cell score is the mean (range 1.00–5.00). Cost depends on the model and the suite size.</p>
+        <p class="admin-muted">Claude scores each generation 1–5 on nine dimensions (structure, intent, faithfulness, helpfulness, brand voice, specificity, visual/asset usage, information fit, customer appeal); the cell score is the mean (range 1.00–5.00). Cost depends on the model and the suite size.</p>
         <label class="admin-field">
           <span>Judge model</span>
           <select name="judgeModel" required>
@@ -2691,7 +2694,7 @@ async function renderEvaluation(root, evalRunId) {
   const renderQualityCell = (notes, score, tone, judgeError, status, genError, cellClass) => {
     if (score != null) {
       const dims = notes
-        ? `<span class="admin-eval-cell-dims" title="structure / intent / faithfulness / helpfulness / brand voice / specificity / visual">${notes.structure?.score || '—'}·${notes.intent?.score || '—'}·${notes.faithfulness?.score || '—'}·${notes.helpfulness?.score || '—'}·${notes.brandVoice?.score || '—'}·${notes.specificity?.score || '—'}·${notes.visualAssetUsage?.score || '—'}</span>`
+        ? `<span class="admin-eval-cell-dims" title="structure / intent / faithfulness / helpfulness / brand voice / specificity / visual / info fit / appeal">${notes.structure?.score || '—'}·${notes.intent?.score || '—'}·${notes.faithfulness?.score || '—'}·${notes.helpfulness?.score || '—'}·${notes.brandVoice?.score || '—'}·${notes.specificity?.score || '—'}·${notes.visualAssetUsage?.score || '—'}·${notes.informationFit?.score || '—'}·${notes.customerAppeal?.score || '—'}</span>`
         : '';
       return `<span class="admin-badge admin-badge-${tone}">${score.toFixed(2)}</span>${dims}`;
     }
@@ -2895,6 +2898,7 @@ async function renderEvaluation(root, evalRunId) {
             <th>Model</th><th>Quality</th>
             <th>Structure</th><th>Intent</th><th>Faithfulness</th><th>Helpfulness</th>
             <th>Brand voice</th><th>Specificity</th><th>Visual</th>
+            <th>Info fit</th><th>Appeal</th>
             <th>Blockers</th><th>Avg TTFT</th><th>Avg duration</th>
             <th>Tok in</th><th>Tok out</th><th>Errors</th>
           </tr></thead>
@@ -2921,6 +2925,8 @@ async function renderEvaluation(root, evalRunId) {
             <td>${m.avgBrandVoice != null ? m.avgBrandVoice.toFixed(2) : '—'}</td>
             <td>${m.avgSpecificity != null ? m.avgSpecificity.toFixed(2) : '—'}</td>
             <td>${m.avgVisualAssetUsage != null ? m.avgVisualAssetUsage.toFixed(2) : '—'}</td>
+            <td>${m.avgInformationFit != null ? m.avgInformationFit.toFixed(2) : '—'}</td>
+            <td>${m.avgCustomerAppeal != null ? m.avgCustomerAppeal.toFixed(2) : '—'}</td>
             <td>${blockerCell}</td>
             <td>${ttftCell}</td>
             <td>${durationCell}</td>
