@@ -10,37 +10,30 @@
 
 import bedrock from '../providers/bedrock.js';
 
-// Judge models mapped to Bedrock cross-region inference profile ids.
+// Judge models mapped to Bedrock cross-region (us.) inference profile ids.
+// `noSampling`: Claude 4.7+ rejects temperature/top_p/top_k with a 400, so the
+// request must omit them.
 export const JUDGE_MODELS = [
   {
-    id: 'claude-sonnet-4-6',
-    bedrockModel: 'us.anthropic.claude-sonnet-4-20250514-v1:0',
-    label: 'Bedrock · Claude Sonnet 4 (recommended)',
-    defaults: { inputPerMillion: 3, outputPerMillion: 15 },
+    id: 'claude-sonnet-5-5',
+    bedrockModel: 'us.anthropic.claude-sonnet-5-5',
+    label: 'Bedrock · Claude Sonnet 5.5 (recommended)',
+    defaults: { inputPerMillion: 2, outputPerMillion: 10 },
+    noSampling: true,
   },
   {
-    id: 'claude-sonnet-4-5',
-    bedrockModel: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
-    label: 'Bedrock · Claude Sonnet 4.5',
-    defaults: { inputPerMillion: 3, outputPerMillion: 15 },
+    id: 'claude-opus-5-5',
+    bedrockModel: 'us.anthropic.claude-opus-5-5',
+    label: 'Bedrock · Claude Opus 5.5',
+    defaults: { inputPerMillion: 4, outputPerMillion: 20 },
+    noSampling: true,
   },
   {
-    id: 'claude-opus-4-7',
-    bedrockModel: 'us.anthropic.claude-opus-4-20250514-v1:0',
-    label: 'Bedrock · Claude Opus 4 (a.k.a. 4.7)',
-    defaults: { inputPerMillion: 15, outputPerMillion: 75 },
-  },
-  {
-    id: 'claude-opus-4-5',
-    bedrockModel: 'us.anthropic.claude-opus-4-5-20251101-v1:0',
-    label: 'Bedrock · Claude Opus 4.5',
-    defaults: { inputPerMillion: 15, outputPerMillion: 75 },
-  },
-  {
-    id: 'claude-haiku-4-5',
-    bedrockModel: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
-    label: 'Bedrock · Claude Haiku 4.5 (cheapest)',
-    defaults: { inputPerMillion: 1, outputPerMillion: 5 },
+    id: 'claude-haiku-5-5',
+    bedrockModel: 'us.anthropic.claude-haiku-5-5',
+    label: 'Bedrock · Claude Haiku 5.5 (cheapest)',
+    defaults: { inputPerMillion: 0.1, outputPerMillion: 0.5 },
+    noSampling: true,
   },
 ];
 
@@ -51,7 +44,7 @@ export function isValidJudgeModel(id) {
 }
 
 export function getJudgeRates(id) {
-  return JUDGE_BY_ID.get(id)?.defaults || { inputPerMillion: 3, outputPerMillion: 15 };
+  return JUDGE_BY_ID.get(id)?.defaults || { inputPerMillion: 2, outputPerMillion: 10 };
 }
 
 const MAX_BLOCK_CHARS = 24_000; // ~6k tokens of generated HTML; truncates long pages.
@@ -227,7 +220,7 @@ function compositeScore(dims) {
 }
 
 async function callBedrockOnce({
-  env, bedrockModel, prompt, maxTokens, signal,
+  env, bedrockModel, prompt, maxTokens, signal, noSampling,
 }) {
   let fullText = '';
   let usage = null;
@@ -238,7 +231,7 @@ async function callBedrockOnce({
     env,
     model: bedrockModel,
     messages: [{ role: 'user', content: prompt }],
-    temperature: 0,
+    temperature: noSampling ? undefined : 0,
     maxTokens,
     signal,
   });
@@ -303,7 +296,9 @@ export async function judgeVariant(env, args) {
     env,
     bedrockModel: judgeEntry.bedrockModel,
     prompt,
-    maxTokens: 1024,
+    // Headroom: 5.x models think adaptively and thinking counts toward maxTokens.
+    maxTokens: 4096,
+    noSampling: judgeEntry.noSampling === true,
     signal: args.signal,
   });
 

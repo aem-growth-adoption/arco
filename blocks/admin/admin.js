@@ -2392,7 +2392,7 @@ async function renderEvaluationCreateForm(root) {
   }
 
   const defaultSuite = suites[0];
-  const defaultJudge = judgeModels.find((m) => m.id === 'claude-sonnet-4-6') || judgeModels[0];
+  const defaultJudge = judgeModels.find((m) => m.id === 'claude-sonnet-5-5') || judgeModels[0];
 
   root.innerHTML = `
     <nav class="admin-crumbs"><a href="#/evaluations">← Evaluations</a></nav>
