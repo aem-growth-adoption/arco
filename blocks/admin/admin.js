@@ -2340,6 +2340,25 @@ const EVAL_REASONING_OPTIONS = [
   ['high', 'High'],
 ];
 
+function evalReasoningLabel({ provider, model, reasoning }) {
+  if (!reasoning || reasoning === 'default') return 'Reasoning: Model default';
+  if (provider === 'cerebras') {
+    const alwaysOn = ['gpt-oss-120b', 'zai-glm-5.3-flash', 'kimi-k3', 'kimi-k3.1-pro'];
+    if (reasoning === 'off' && alwaysOn.includes(model)) {
+      return 'Reasoning: Low (Off requested; always on)';
+    }
+    const supportsNone = ['inkling-2-small', 'qwen-3.8-27b', 'gemma-4-31b'];
+    if (!alwaysOn.includes(model) && !supportsNone.includes(model)) {
+      return `Reasoning: Model default (${reasoning} requested; no supported override)`;
+    }
+  } else if (reasoning !== 'off') {
+    return `Reasoning: On (${reasoning} requested; provider-specific)`;
+  } else {
+    return 'Reasoning: Off requested (where supported)';
+  }
+  return `Reasoning: ${reasoning[0].toUpperCase()}${reasoning.slice(1)}`;
+}
+
 function renderEvalModelRow(catalog, preset = {}) {
   const selectedKey = preset.key || firstAvailableKey(catalog);
   const temperature = preset.temperature ?? 0.6;
@@ -2677,6 +2696,11 @@ async function renderEvaluation(root, evalRunId) {
     try { return run.summary_json ? JSON.parse(run.summary_json) : null; } catch { return null; }
   })();
 
+  const reasoningHtml = (model) => {
+    const settings = models.find((m) => m.provider === model.provider && m.model === model.model);
+    return `<br><span class="admin-muted">${esc(evalReasoningLabel(settings || model))}</span>`;
+  };
+
   // Build matrix: queryId -> array of variant rows aligned to models[].
   const variantsByExp = new Map();
   variants.forEach((v) => {
@@ -2950,7 +2974,7 @@ async function renderEvaluation(root, evalRunId) {
       ? `<span class="admin-eval-cell-warn" title="Output reached max_tokens — the page is likely truncated, or empty if a reasoning model used the whole budget thinking">${m.tokenLimitHits} (${pct}%)</span>`
       : '<span class="admin-muted">0</span>';
     return `<tr>
-            <td><strong>${esc(m.label)}</strong><br><span class="admin-muted admin-mono">${esc(m.provider)} · ${esc(m.model)}</span></td>
+            <td><strong>${esc(m.label)}</strong><br><span class="admin-muted admin-mono">${esc(m.provider)} · ${esc(m.model)}</span>${reasoningHtml(m)}</td>
             <td>${withCi(m.avgTtftMs, m.ttftCi95, dur)}</td>
             <td>${withCi(m.avgDurationMs, m.durationCi95, dur)}</td>
             <td>${m.medianDurationMs != null ? `${dur(m.medianDurationMs)} / ${dur(m.p95DurationMs)}` : '—'}</td>
@@ -2987,7 +3011,7 @@ async function renderEvaluation(root, evalRunId) {
       ? `<span class="admin-eval-cell-blocker">${m.blockerCount} (${Math.round((m.blockerRate || 0) * 100)}%)</span>`
       : '<span class="admin-muted">0</span>';
     return `<tr>
-            <td><strong>${esc(m.label)}</strong><br><span class="admin-muted admin-mono">${esc(m.provider)} · ${esc(m.model)}</span></td>
+            <td><strong>${esc(m.label)}</strong><br><span class="admin-muted admin-mono">${esc(m.provider)} · ${esc(m.model)}</span>${reasoningHtml(m)}</td>
             <td>${qualityCell}</td>
             <td>${m.avgStructure != null ? m.avgStructure.toFixed(2) : '—'}</td>
             <td>${m.avgIntent != null ? m.avgIntent.toFixed(2) : '—'}</td>
@@ -3079,7 +3103,7 @@ async function renderEvaluation(root, evalRunId) {
         <table class="admin-table admin-eval-matrix">
           <thead><tr>
             <th>Query</th>
-            ${models.map((m) => `<th><div class="admin-eval-model-head"><strong>${esc(m.label)}</strong><span class="admin-muted admin-mono">${esc(m.provider)} · ${esc(m.model)}</span></div></th>`).join('')}
+            ${models.map((m) => `<th><div class="admin-eval-model-head"><strong>${esc(m.label)}</strong><span class="admin-muted admin-mono">${esc(m.provider)} · ${esc(m.model)}</span><span class="admin-muted">${esc(evalReasoningLabel(m))}</span></div></th>`).join('')}
           </tr></thead>
           <tbody>${matrix.map(({ exp, cells }) => `<tr data-row-key="${esc(rowKeyOf(exp))}">
             <th class="admin-eval-query-cell" data-signature="${esc(queryLabelSignature(exp))}">${queryLabel(exp)}</th>
