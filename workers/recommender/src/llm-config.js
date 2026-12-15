@@ -107,6 +107,21 @@ export async function putActiveLlmConfig(env, patch) {
   return { value };
 }
 
+export const REASONING_LEVELS = ['off', 'default', 'low', 'medium', 'high'];
+
+/**
+ * Map a UI reasoning level to provider options:
+ *   off     → thinking false (providers disable/minimise reasoning)
+ *   default → thinking null  (model decides)
+ *   low|medium|high → thinking true + an explicit reasoningEffort, used by
+ *                     providers with effort levels (Cerebras).
+ */
+export function reasoningToSettings(reasoning) {
+  if (reasoning === 'off') return { thinking: false, reasoningEffort: null };
+  if (['low', 'medium', 'high'].includes(reasoning)) return { thinking: true, reasoningEffort: reasoning };
+  return { thinking: null, reasoningEffort: null };
+}
+
 export function resolveLlmConfig(active, flowConfig) {
   const provider = active?.provider || 'cerebras';
   const model = active?.model || flowConfig?.model || DEFAULT_CATALOG_ENTRY.model;

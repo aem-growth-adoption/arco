@@ -22,7 +22,7 @@ import { setHeroResult } from '../images.js';
 import { selectHeroImage } from '../hero-images.js';
 import { extractProductIds } from '../context.js';
 import { findCatalogEntry, unavailableReason } from '../providers/index.js';
-import { resolveLlmConfig } from '../llm-config.js';
+import { REASONING_LEVELS, reasoningToSettings, resolveLlmConfig } from '../llm-config.js';
 import { getSuite } from './suites.js';
 import {
   judgeVariant, isValidJudgeModel, getJudgeRates, JUDGE_MODELS,
@@ -83,12 +83,15 @@ export function validateRunBody(body, env) {
     const maxTokens = typeof m.maxTokens === 'number' && !Number.isNaN(m.maxTokens)
       ? Math.max(256, Math.min(16384, Math.round(m.maxTokens)))
       : null;
+    // Reasoning is off unless requested.
+    const reasoning = REASONING_LEVELS.includes(m.reasoning) ? m.reasoning : 'off';
     models.push({
       provider: entry.provider,
       model: entry.model,
       label: entry.label,
       temperature,
       maxTokens,
+      reasoning,
     });
   }
 
@@ -192,8 +195,8 @@ async function insertVariantRow(db, v) {
   await db.prepare(`
     INSERT INTO experiment_variants
       (id, experiment_id, variant_index, provider, model,
-       temperature, max_tokens, status)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'running')
+       temperature, max_tokens, reasoning, status)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'running')
   `).bind(
     v.id,
     v.experimentId,
@@ -202,6 +205,7 @@ async function insertVariantRow(db, v) {
     v.model,
     v.temperature,
     v.maxTokens,
+    v.reasoning ?? null,
   ).run();
 }
 
@@ -489,6 +493,7 @@ async function runOneQuery({
       label: m.label,
       temperature: resolved.temperature,
       maxTokens: resolved.maxTokens,
+      reasoning: m.reasoning ?? null,
       state: createVariantState(),
       timings: {},
       status: 'running',
@@ -580,6 +585,7 @@ async function runOneQuery({
           model: v.model,
           temperature: v.temperature,
           maxTokens: v.maxTokens,
+          ...reasoningToSettings(v.reasoning),
           out: v.state,
           timings: v.timings,
           emitDebug: false,
@@ -954,7 +960,7 @@ async function loadRagContext(env, expId) {
 async function loadVariantRow(env, variantId) {
   if (!env.SESSIONS_DB) return null;
   const { results } = await env.SESSIONS_DB.prepare(`
-    SELECT id, experiment_id, provider, model, status, evaluator_score, evaluator_notes
+    SELECT id, experiment_id, provider, model, reasoning, status, evaluator_score, evaluator_notes
     FROM experiment_variants WHERE id = ?1
   `).bind(variantId).all();
   return results?.[0] || null;
@@ -1325,6 +1331,7 @@ export async function regenerateOneVariantStream(request, env, evalRunId, varian
         model: resolved.model,
         temperature: resolved.temperature,
         maxTokens: resolved.maxTokens,
+        reasoning: variantRow.reasoning ?? null,
         state: createVariantState(),
         timings: {},
         status: 'running',
@@ -1342,6 +1349,7 @@ export async function regenerateOneVariantStream(request, env, evalRunId, varian
           model: variant.model,
           temperature: variant.temperature,
           maxTokens: variant.maxTokens,
+          ...reasoningToSettings(variant.reasoning),
           out: variant.state,
           timings: variant.timings,
           emitDebug: false,
@@ -1717,6 +1725,7 @@ export async function regenerateOneVariantHeadless(env, evalRunId, variantId) {
       model: resolved.model,
       temperature: resolved.temperature,
       maxTokens: resolved.maxTokens,
+      reasoning: variantRow.reasoning ?? null,
       state: createVariantState(),
       timings: {},
       status: 'running',
@@ -1734,6 +1743,7 @@ export async function regenerateOneVariantHeadless(env, evalRunId, variantId) {
         model: variant.model,
         temperature: variant.temperature,
         maxTokens: variant.maxTokens,
+        ...reasoningToSettings(variant.reasoning),
         out: variant.state,
         timings: variant.timings,
         emitDebug: false,

@@ -2332,10 +2332,19 @@ const EVAL_MODEL_PRESETS = [
   },
 ];
 
+const EVAL_REASONING_OPTIONS = [
+  ['off', 'Off'],
+  ['default', 'Model default'],
+  ['low', 'Low'],
+  ['medium', 'Medium'],
+  ['high', 'High'],
+];
+
 function renderEvalModelRow(catalog, preset = {}) {
   const selectedKey = preset.key || firstAvailableKey(catalog);
   const temperature = preset.temperature ?? 0.6;
   const maxTokens = preset.maxTokens ?? 5120;
+  const reasoning = preset.reasoning || 'off';
   return `
     <div class="admin-experiment-variant-row" data-variant-row>
       <span class="admin-experiment-variant-index" data-role="index">#1</span>
@@ -2353,6 +2362,12 @@ function renderEvalModelRow(catalog, preset = {}) {
       <label class="admin-experiment-variant-field">
         <span>Max tok</span>
         <input type="number" name="maxTokens" step="64" min="256" max="16384" value="${esc(maxTokens)}" required>
+      </label>
+      <label class="admin-experiment-variant-field">
+        <span>Reasoning</span>
+        <select name="reasoning" title="Cerebras: sets reasoning_effort (gpt-oss-120b can't go below Low). Others: Off disables thinking where supported; Low/Medium/High just enable it.">
+          ${EVAL_REASONING_OPTIONS.map(([value, text]) => `<option value="${value}"${reasoning === value ? ' selected' : ''}>${text}</option>`).join('')}
+        </select>
       </label>
       <div class="admin-experiment-variant-actions">
         <button type="button" class="admin-experiment-variant-btn" data-action="dup" aria-label="Duplicate this row" title="Duplicate this row">Duplicate</button>
@@ -2378,6 +2393,7 @@ function collectModelsFromForm(form) {
       label,
       temperature: Number.isNaN(temperature) ? null : temperature,
       maxTokens: Number.isNaN(maxTokens) ? null : maxTokens,
+      reasoning: row.querySelector('select[name="reasoning"]').value,
     });
   });
   return models;
@@ -2532,7 +2548,10 @@ async function renderEvaluationCreateForm(root) {
       const maxTok = row.querySelector('input[name="maxTokens"]').value;
       const clone = document.createElement('div');
       clone.innerHTML = renderEvalModelRow(catalog, {
-        key: select.value, temperature: temp, maxTokens: maxTok,
+        key: select.value,
+        temperature: temp,
+        maxTokens: maxTok,
+        reasoning: row.querySelector('select[name="reasoning"]').value,
       }).trim();
       row.insertAdjacentElement('afterend', clone.firstElementChild);
       refreshSummary();
@@ -2556,7 +2575,10 @@ async function renderEvaluationCreateForm(root) {
     const maxTok = last?.querySelector('input[name="maxTokens"]').value;
     const clone = document.createElement('div');
     clone.innerHTML = renderEvalModelRow(catalog, {
-      key: select?.value, temperature: temp, maxTokens: maxTok,
+      key: select?.value,
+      temperature: temp,
+      maxTokens: maxTok,
+      reasoning: last?.querySelector('select[name="reasoning"]').value,
     }).trim();
     variantsContainer.appendChild(clone.firstElementChild);
     refreshSummary();

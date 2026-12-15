@@ -324,6 +324,8 @@ export function createVariantState() {
  *   - model: string
  *   - temperature: number
  *   - maxTokens: number
+ *   - thinking?: boolean|null        Reasoning on/off (null = model default).
+ *   - reasoningEffort?: string|null  low | medium | high, where supported.
  *   - out?: object         State bag to populate (default: ctx.llm).
  *   - timings?: object     Timings bag (default: ctx.timings).
  *   - emitDebug?: boolean  Whether to emit the big `type: 'debug'` NDJSON line
@@ -340,6 +342,7 @@ export async function runLlmVariant(ctx, env, opts) {
     temperature,
     maxTokens,
     thinking = null,
+    reasoningEffort = null,
     out = ctx.llm,
     timings = ctx.timings,
     emitDebug = true,
@@ -407,6 +410,7 @@ export async function runLlmVariant(ctx, env, opts) {
       maxTokens,
       temperature,
       thinking,
+      reasoningEffort,
       signal: abortController.signal,
     });
   } catch (llmErr) {
