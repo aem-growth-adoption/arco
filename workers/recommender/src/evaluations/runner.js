@@ -21,7 +21,7 @@ import { runLlmVariant, createVariantState, extractTitle } from '../pipeline/ste
 import { setHeroResult } from '../images.js';
 import { selectHeroImage } from '../hero-images.js';
 import { extractProductIds } from '../context.js';
-import { findCatalogEntry, catalogAvailability } from '../providers/index.js';
+import { findCatalogEntry, unavailableReason } from '../providers/index.js';
 import { resolveLlmConfig } from '../llm-config.js';
 import { getSuite } from './suites.js';
 import {
@@ -75,10 +75,8 @@ export function validateRunBody(body, env) {
     if (!m || typeof m !== 'object') return { error: `model[${i}] must be an object` };
     const entry = findCatalogEntry(m.provider, m.model);
     if (!entry) return { error: `model[${i}] unknown provider/model: ${m.provider}/${m.model}` };
-    const { available, missing } = catalogAvailability(entry, env);
-    if (!available) {
-      return { error: `model[${i}] (${entry.label}) not available — missing: ${missing.join(', ')}` };
-    }
+    const reason = unavailableReason(entry, env);
+    if (reason) return { error: `model[${i}]: ${reason}` };
     const temperature = typeof m.temperature === 'number' && !Number.isNaN(m.temperature)
       ? Math.max(0, Math.min(2, m.temperature))
       : null;

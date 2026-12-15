@@ -1042,6 +1042,11 @@
   line-height: 1.45;
 }
 
+.admin option.admin-model-blocked {
+  color: #9a9a9a;
+  font-style: italic;
+}
+
 .admin .admin-llm-warn code {
   background: rgb(234 179 8 / 20%);
   padding: 0.05rem 0.35rem;
