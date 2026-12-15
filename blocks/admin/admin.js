@@ -2333,7 +2333,7 @@ const EVAL_MODEL_PRESETS = [
 ];
 
 const EVAL_REASONING_OPTIONS = [
-  ['off', 'Off'],
+  ['off', 'Off (or lowest the model supports)'],
   ['default', 'Model default'],
   ['low', 'Low'],
   ['medium', 'Medium'],
@@ -2365,7 +2365,7 @@ function renderEvalModelRow(catalog, preset = {}) {
       </label>
       <label class="admin-experiment-variant-field">
         <span>Reasoning</span>
-        <select name="reasoning" title="Cerebras: sets reasoning_effort (gpt-oss-120b can't go below Low). Others: Off disables thinking where supported; Low/Medium/High just enable it.">
+        <select name="reasoning" title="Cerebras: sets reasoning_effort (Off = none, or Low where the model can't turn reasoning off, e.g. gpt-oss-120b). Others: Off disables thinking where supported; Low/Medium/High just enable it.">
           ${EVAL_REASONING_OPTIONS.map(([value, text]) => `<option value="${value}"${reasoning === value ? ' selected' : ''}>${text}</option>`).join('')}
         </select>
       </label>

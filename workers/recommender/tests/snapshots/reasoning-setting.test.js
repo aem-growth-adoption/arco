@@ -19,6 +19,8 @@ test('Cerebras: off uses none where supported, low for gpt-oss-120b', () => {
   assert.deepEqual(reasoningOpts('inkling-2-small', false, null), { reasoning_effort: 'none' });
   assert.deepEqual(reasoningOpts('qwen-3.8-27b', false, null), { reasoning_effort: 'none' });
   assert.deepEqual(reasoningOpts('gpt-oss-120b', false, null), { reasoning_effort: 'low' });
+  assert.deepEqual(reasoningOpts('zai-glm-5.3-flash', false, null), { reasoning_effort: 'low' });
+  assert.deepEqual(reasoningOpts('kimi-k2.7-code', false, null), {});
 });
 
 test('Cerebras: explicit effort is sent, default sends nothing', () => {

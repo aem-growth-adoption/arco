@@ -7,17 +7,19 @@
 import Cerebras from '@cerebras/cerebras_cloud_sdk';
 
 /**
- * Models that accept reasoning_effort "none". gpt-oss-120b always reasons
- * (lowest level is "low"); other models keep their default when thinking is
- * null. An explicit effort (low/medium/high) is sent to models that take one.
+ * Models that accept reasoning_effort "none". Off maps to "none" there, and
+ * to "low" for models that always reason; other models keep their default
+ * when thinking is null. An explicit effort (low/medium/high) is sent to models that take one.
  */
 const EFFORT_NONE_MODELS = new Set(['inkling-2-small', 'qwen-3.8-27b', 'gemma-4-31b']);
-const EFFORT_LEVEL_MODELS = new Set(['inkling-2-small', 'qwen-3.8-27b', 'gemma-4-31b', 'gpt-oss-120b']);
+// Always reason; "low" is the lowest level they accept, so Off maps to it.
+const EFFORT_LOWEST_LOW_MODELS = new Set(['gpt-oss-120b', 'zai-glm-5.3-flash', 'kimi-k3', 'kimi-k3.1-pro']);
+const EFFORT_LEVEL_MODELS = new Set([...EFFORT_NONE_MODELS, ...EFFORT_LOWEST_LOW_MODELS]);
 
 export function reasoningOpts(model, thinking, effort) {
   if (thinking === false) {
     if (EFFORT_NONE_MODELS.has(model)) return { reasoning_effort: 'none' };
-    if (model === 'gpt-oss-120b') return { reasoning_effort: 'low' };
+    if (EFFORT_LOWEST_LOW_MODELS.has(model)) return { reasoning_effort: 'low' };
     return {};
   }
   if (effort && EFFORT_LEVEL_MODELS.has(model)) return { reasoning_effort: effort };
